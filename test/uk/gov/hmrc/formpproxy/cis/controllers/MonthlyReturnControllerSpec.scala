@@ -32,7 +32,7 @@ import uk.gov.hmrc.formpproxy.cis.models.requests.*
 import uk.gov.hmrc.formpproxy.cis.models.response.*
 import uk.gov.hmrc.formpproxy.cis.models.*
 import uk.gov.hmrc.formpproxy.cis.services.MonthlyReturnService
-import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotFoundException}
+import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotEditableException, MonthlyReturnNotFoundException}
 import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.internalauth.client.test.{BackendAuthComponentsStub, StubBehaviour}
 import uk.gov.hmrc.internalauth.client.*
@@ -325,6 +325,37 @@ class MonthlyReturnControllerSpec extends AnyFreeSpec with Matchers with ScalaFu
 
       status(res) mustBe BAD_GATEWAY
       (contentAsJson(res) \ "message").as[String] must include("formp failed")
+
+      verify(mockService).updateMonthlyReturnItem(eqTo(requestBody))
+      verifyNoMoreInteractions(mockService)
+    }
+
+    "returns 409 when the monthly return item is not editable" in new Setup {
+      val requestBody = UpdateMonthlyReturnItemRequest(
+        instanceId = "abc-123",
+        taxYear = 2025,
+        taxMonth = 1,
+        amendment = "N",
+        itemResourceReference = 12345L,
+        totalPayments = "100.00",
+        costOfMaterials = "10.00",
+        totalDeducted = "18.00",
+        subcontractorName = "Some Subbie",
+        verificationNumber = Some("V123456")
+      )
+
+      when(mockService.updateMonthlyReturnItem(eqTo(requestBody)))
+        .thenReturn(Future.failed(MonthlyReturnNotEditableException("not editable")))
+
+      val req: FakeRequest[UpdateMonthlyReturnItemRequest] =
+        FakeRequest(POST, "/formp-proxy/cis/monthly-return-item/update")
+          .withHeaders(AUTHORIZATION -> "Token internal-auth")
+          .withBody(requestBody)
+
+      val res = controller.updateMonthlyReturnItem()(req)
+
+      status(res) mustBe CONFLICT
+      (contentAsJson(res) \ "message").as[String] mustBe "Monthly return item not editable"
 
       verify(mockService).updateMonthlyReturnItem(eqTo(requestBody))
       verifyNoMoreInteractions(mockService)

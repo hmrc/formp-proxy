@@ -37,6 +37,7 @@ import scala.util.Using
 case class SubcontractorNotFoundException(message: String) extends RuntimeException(message)
 case class MonthlyReturnNotFoundException(message: String) extends RuntimeException(message)
 case class MonthlyReturnAlreadyExistsException(message: String) extends RuntimeException(message)
+case class MonthlyReturnNotEditableException(message: String) extends RuntimeException(message)
 
 trait CisMonthlyReturnSource {
   def getAllMonthlyReturns(instanceId: String): Future[UserMonthlyReturns]
@@ -559,7 +560,18 @@ class CisFormpRepository @Inject() (@NamedDatabase("cis") db: Database)(implicit
 
         callUpdateMonthlyReturnItem(conn, request)
         callUpdateSchemeVersion(conn, request.instanceId, schemeVersionBefore)
+        ()
       }
+    }.recoverWith {
+      // ORA-20000 from Update_Monthly_Return_Item: the return is no longer STARTED (or the item was not updated),
+      // e.g. a repeat request or a stale page after the return has moved on
+      case e: SQLException
+          if e.getErrorCode == 20000 && Option(e.getMessage).exists(_.contains("UPDATE MonthlyReturnItem")) =>
+        Future.failed(
+          MonthlyReturnNotEditableException(
+            s"Monthly return item not editable (instanceId=${request.instanceId}, taxYear=${request.taxYear}, taxMonth=${request.taxMonth}, amendment=${request.amendment}, resourceReference=${request.itemResourceReference})"
+          )
+        )
     }
   }
 

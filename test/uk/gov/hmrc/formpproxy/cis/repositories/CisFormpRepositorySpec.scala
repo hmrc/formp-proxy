@@ -2488,6 +2488,85 @@ final class CisFormpRepositorySpec extends SpecBase {
       verify(csUpdateItem).close()
       verify(csUpdateVer).close()
     }
+
+    "maps ORA-20000 from Update_Monthly_Return_Item to MonthlyReturnNotEditableException" in {
+      val db   = mock[Database]
+      val conn = mock[Connection]
+
+      val csGetScheme  = mock[CallableStatement]
+      val rsScheme     = mock[ResultSet]
+      val csUpdateItem = mock[CallableStatement]
+
+      when(db.withTransaction(anyArg[Connection => Any])).thenAnswer { inv =>
+        inv.getArgument(0, classOf[Connection => Any]).apply(conn)
+      }
+
+      when(conn.prepareCall(eqTo("{ call SCHEME_PROCS.int_Get_Scheme(?, ?) }"))).thenReturn(csGetScheme)
+      when(csGetScheme.getObject(eqTo(2), eqTo(classOf[ResultSet]))).thenReturn(rsScheme)
+      when(rsScheme.next()).thenReturn(true, false)
+      when(rsScheme.getInt("version")).thenReturn(69)
+      when(rsScheme.wasNull()).thenReturn(false)
+
+      val updateItemCall =
+        "{ call MONTHLY_RETURN_PROCS_2016.Update_Monthly_Return_Item(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) }"
+      when(conn.prepareCall(eqTo(updateItemCall))).thenReturn(csUpdateItem)
+      when(csUpdateItem.execute()).thenThrow(
+        new java.sql.SQLException(
+          "ORA-20000: UPDATE MonthlyReturnItem IN package MONTHLY_RETURN_PROCS failed",
+          "72000",
+          20000
+        )
+      )
+
+      val repo = new CisFormpRepository(db)
+
+      val req = UpdateMonthlyReturnItemRequest(
+        instanceId = "1",
+        taxYear = 2015,
+        taxMonth = 4,
+        amendment = "N",
+        itemResourceReference = 9L,
+        totalPayments = "1000.00",
+        costOfMaterials = "100.00",
+        totalDeducted = "100.00",
+        subcontractorName = "Charles, C",
+        verificationNumber = None
+      )
+
+      repo.updateMonthlyReturnItem(req).failed.futureValue mustBe a[MonthlyReturnNotEditableException]
+
+      verify(csUpdateItem).close()
+    }
+
+    "does not map other SQL errors from Update_Monthly_Return_Item" in {
+      val db   = mock[Database]
+      val conn = mock[Connection]
+
+      val csGetScheme  = mock[CallableStatement]
+      val rsScheme     = mock[ResultSet]
+      val csUpdateItem = mock[CallableStatement]
+
+      when(db.withTransaction(anyArg[Connection => Any])).thenAnswer { inv =>
+        inv.getArgument(0, classOf[Connection => Any]).apply(conn)
+      }
+
+      when(conn.prepareCall(eqTo("{ call SCHEME_PROCS.int_Get_Scheme(?, ?) }"))).thenReturn(csGetScheme)
+      when(csGetScheme.getObject(eqTo(2), eqTo(classOf[ResultSet]))).thenReturn(rsScheme)
+      when(rsScheme.next()).thenReturn(true, false)
+      when(rsScheme.getInt("version")).thenReturn(69)
+      when(rsScheme.wasNull()).thenReturn(false)
+
+      val updateItemCall =
+        "{ call MONTHLY_RETURN_PROCS_2016.Update_Monthly_Return_Item(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) }"
+      when(conn.prepareCall(eqTo(updateItemCall))).thenReturn(csUpdateItem)
+      when(csUpdateItem.execute()).thenThrow(new java.sql.SQLException("ORA-00060: deadlock detected", "61000", 60))
+
+      val repo = new CisFormpRepository(db)
+
+      val req = UpdateMonthlyReturnItemRequest("1", 2015, 4, "N", 9L, "1000.00", "100.00", "100.00", "C", None)
+
+      repo.updateMonthlyReturnItem(req).failed.futureValue mustBe a[java.sql.SQLException]
+    }
   }
 
   "getNewestVerificationBatch" - {
