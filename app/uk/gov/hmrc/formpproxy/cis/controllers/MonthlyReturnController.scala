@@ -21,7 +21,7 @@ import play.api.libs.json.{JsValue, Json}
 import play.api.mvc.{Action, ControllerComponents}
 import uk.gov.hmrc.formpproxy.actions.AuthOrInternalAuthAction
 import uk.gov.hmrc.formpproxy.cis.models.requests.*
-import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotEditableException, MonthlyReturnNotFoundException}
+import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotEditableException, MonthlyReturnNotFoundException, SchemeAlreadyUpdatedException}
 import uk.gov.hmrc.formpproxy.cis.services.MonthlyReturnService
 import uk.gov.hmrc.formpproxy.cis.utils.JsResultUtils.*
 import uk.gov.hmrc.http.UpstreamErrorResponse
@@ -126,6 +126,11 @@ class MonthlyReturnController @Inject() (
           case e: MonthlyReturnNotEditableException =>
             logger.warn(s"[updateMonthlyReturnItem] ${e.getMessage}")
             Conflict(Json.obj("message" -> "Monthly return item not editable"))
+          case e: SchemeAlreadyUpdatedException     =>
+            logger.warn(s"[updateMonthlyReturnItem] ${e.getMessage}")
+            Conflict(
+              Json.obj("code" -> "SCHEME_ALREADY_UPDATED", "message" -> "Scheme already updated by another session")
+            )
           case t: Throwable                         =>
             logger.error("[updateMonthlyReturnItem] failed", t)
             InternalServerError(Json.obj("message" -> "Unexpected error"))

@@ -32,7 +32,7 @@ import uk.gov.hmrc.formpproxy.cis.models.requests.*
 import uk.gov.hmrc.formpproxy.cis.models.response.*
 import uk.gov.hmrc.formpproxy.cis.models.*
 import uk.gov.hmrc.formpproxy.cis.services.MonthlyReturnService
-import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotEditableException, MonthlyReturnNotFoundException}
+import uk.gov.hmrc.formpproxy.cis.repositories.{MonthlyReturnAlreadyExistsException, MonthlyReturnNotEditableException, MonthlyReturnNotFoundException, SchemeAlreadyUpdatedException}
 import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.internalauth.client.test.{BackendAuthComponentsStub, StubBehaviour}
 import uk.gov.hmrc.internalauth.client.*
@@ -356,6 +356,38 @@ class MonthlyReturnControllerSpec extends AnyFreeSpec with Matchers with ScalaFu
 
       status(res) mustBe CONFLICT
       (contentAsJson(res) \ "message").as[String] mustBe "Monthly return item not editable"
+
+      verify(mockService).updateMonthlyReturnItem(eqTo(requestBody))
+      verifyNoMoreInteractions(mockService)
+    }
+
+    "returns 409 with SCHEME_ALREADY_UPDATED code when the service fails with SchemeAlreadyUpdatedException" in new Setup {
+      val requestBody = UpdateMonthlyReturnItemRequest(
+        instanceId = "abc-123",
+        taxYear = 2025,
+        taxMonth = 1,
+        amendment = "N",
+        itemResourceReference = 12345L,
+        totalPayments = "100.00",
+        costOfMaterials = "10.00",
+        totalDeducted = "18.00",
+        subcontractorName = "Some Subbie",
+        verificationNumber = Some("V123456")
+      )
+
+      when(mockService.updateMonthlyReturnItem(eqTo(requestBody)))
+        .thenReturn(Future.failed(SchemeAlreadyUpdatedException("scheme updated")))
+
+      val req: FakeRequest[UpdateMonthlyReturnItemRequest] =
+        FakeRequest(POST, "/formp-proxy/cis/monthly-return-item/update")
+          .withHeaders(AUTHORIZATION -> "Token internal-auth")
+          .withBody(requestBody)
+
+      val res = controller.updateMonthlyReturnItem()(req)
+
+      status(res) mustBe CONFLICT
+      (contentAsJson(res) \ "code").as[String] mustBe "SCHEME_ALREADY_UPDATED"
+      (contentAsJson(res) \ "message").as[String] mustBe "Scheme already updated by another session"
 
       verify(mockService).updateMonthlyReturnItem(eqTo(requestBody))
       verifyNoMoreInteractions(mockService)
